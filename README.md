@@ -1,4 +1,16 @@
-# SMEFlow AI
+<p align="center">
+  <img src="assets/banner.svg" alt="SMEFlow AI: an email or PDF comes in, AI classifies it, Python checks it, a person approves, then the system executes" width="100%">
+</p>
+
+<p align="center">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white">
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white">
+  <img alt="React" src="https://img.shields.io/badge/React-20232A?logo=react&logoColor=61DAFB">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white">
+  <img alt="SQLAlchemy" src="https://img.shields.io/badge/SQLAlchemy-D71F00?logo=sqlalchemy&logoColor=white">
+  <img alt="OpenAI" src="https://img.shields.io/badge/OpenAI-412991?logo=openai&logoColor=white">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-54%20offline-brightgreen">
+</p>
 
 **Business process automation with AI: an email or a PDF invoice comes in, the system classifies and extracts it, checks it against company data, a person approves, and only then does the system update the database and send the reply.**
 
@@ -36,6 +48,22 @@ https://github.com/user-attachments/assets/3e99665f-ab91-431d-b19f-801087d4262a
 [⬇ Download MP4](assets/demo-3-problems.mp4)
 
 > **About the demo.** To keep the videos short, everything is shown with a single account (an admin of one demo company; the reviewer role in the videos is an admin user). The system itself separates companies and roles: other companies cannot see this data, and staff accounts can view but not approve or reject. The checks, approval rules and workflow steps shown here are examples for a small business, and they can be adjusted to a company's own process and details.
+
+## Screens
+
+**A blocking issue.** The invoice total (SGD 1,300.00) does not match the purchase order (SGD 1,250.00), so approval is blocked. The reviewer sees both numbers, the extracted fields beside the PDF, and a button to check the purchase order.
+
+![Review screen showing a blocking purchase-order amount mismatch next to the invoice PDF](assets/screen-review-blocking.png)
+
+**Check before sending.** For an email request the reviewer sees who it came from, which customer it matched, whose order it is and where the reply will go, and must tick the confirmation before approving.
+
+![Email approval screen with the sender, matched customer, order and recipient to verify before sending](assets/screen-email-verify.png)
+
+**What ran, and how long.** Every run keeps a step log with the engine that did each step (Python, rules, decision model or LLM). A finished run shows parse, extract, validate, record, confirmation email and audit.
+
+![Completed workflow with its step log and the approved invoice](assets/screen-timeline.png)
+
+> These screens come from the offline demo build with synthetic data (mock AI adapters, local mail sink).
 
 ## How it fits together
 
@@ -83,6 +111,31 @@ flowchart TD
 
 An order number in an email proves nothing, so ownership is always checked against the database before any document is produced.
 
+```mermaid
+sequenceDiagram
+    autonumber
+    actor C as Customer
+    participant S as SMEFlow
+    participant P as Python checks (DB)
+    actor R as Reviewer
+    participant M as Mail outbox
+    C->>S: "Please send invoice for ORD-1024"
+    S->>S: Classify (rules, then decision model, then LLM)
+    S->>P: Sender known? Order exists? Order owned by this sender?
+    alt not verified or not owned
+        P-->>S: refused (audit entry written)
+        S-->>R: workflow FAILED with a clear reason, nothing sent
+    else verified
+        P-->>S: ok
+        S->>S: Render invoice PDF, draft reply
+        S->>R: Approval request with sender, customer, order, recipient
+        R->>S: Tick "I verified" and approve
+        S->>M: Queue email (idempotency key)
+        M-->>C: Reply with PDF
+        S->>S: Audit log
+    end
+```
+
 ## Hybrid AI routing
 
 Cheapest layer that is sure enough decides; each decision records which layer ran and what it cost.
@@ -92,6 +145,17 @@ Cheapest layer that is sure enough decides; each decision records which layer ra
 | Rules | Unmistakable patterns (e.g. an order number plus "invoice") | none |
 | Decision model | Cheap classification and routing | low |
 | LLM | Ambiguous or paraphrased requests, extraction, drafting | highest |
+
+```mermaid
+flowchart LR
+    E["Incoming email"] --> R{"Rules match?<br/>order number + invoice"}
+    R -- yes --> OK["Route: order invoice workflow"]
+    R -- no --> D{"Decision model<br/>confidence at least 0.75?"}
+    D -- yes --> OK
+    D -- no --> L["LLM classifies"]
+    L --> OK
+    OK --> H(["Human approval before anything is sent"])
+```
 
 A routing accuracy comparison (rules only vs decision vs LLM only vs hybrid) has not been measured yet; see known limits in the [technical notes](docs/tech-notes.md#known-limits).
 
